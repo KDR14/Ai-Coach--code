@@ -1,0 +1,73 @@
+# ai_fitness_coach.py
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+import uuid, json
+
+app = FastAPI(title="AI Fitness Coach - Single File")
+
+# -----------------
+# Simple local storage
+# -----------------
+USERS = {}
+PLANS = {}
+
+# -----------------
+# Prompts (embedded)
+# -----------------
+PLAN_PROMPT = """
+You are an expert certified strength & conditioning coach. Produce concise, safe, progressive workout plans in JSON.
+Return only a single JSON object exactly matching the schema expected by the app: keys - block_name, summary, weekly_schedule, progression_rules, safety_recommendations, estimated_calorie_guidance (optional).
+"""
+
+DAILY_PROMPT = """
+You are an empathetic concise coach matching user's preferred_tone. Use last session feedback and current fatigue/sleep to adjust today's intensity.
+Return JSON with keys: recap, today_session, adjustments, tips, motivation.
+"""
+
+# -----------------
+# Pydantic models
+# -----------------
+class Onboarding(BaseModel):
+    full_name: str
+    email: str
+    age: int
+    goal: str
+    training_days_per_week: int
+
+class GeneratePlanRequest(BaseModel):
+    user_id: str
+    weeks: int = 4
+
+# -----------------
+# Endpoints
+# -----------------
+@app.post("/onboarding")
+def onboarding(data: Onboarding):
+    user_id = str(uuid.uuid4())
+    USERS[user_id] = data.dict()
+    return {"user_id": user_id, "status": "saved"}
+
+@app.post("/generate-plan")
+def generate_plan(req: GeneratePlanRequest):
+    if req.user_id not in USERS:
+        raise HTTPException(status_code=404, detail="user not found")
+    user = USERS[req.user_id]
+    plan_id = str(uuid.uuid4())
+    plan = {
+        "plan_block_id": plan_id,
+        "block_name": f"{req.weeks}-week plan - {user['training_days_per_week']}x/wk",
+        "summary": "Mock plan generated (single file version).",
+        "weekly_schedule": [{"day": "Day 1 - Upper", "session_length_minutes": 45,
+                             "exercises": [{"name": "Flat Dumbbell Press", "sets": 4, "reps": "8-10"}]}],
+        "progression_rules": "Increase load gradually.",
+        "safety_recommendations": "Stop if pain occurs."
+    }
+    PLANS[plan_id] = {"user_id": req.user_id, "plan": plan}
+    return {"plan_block_id": plan_id, "status": "ready"}
+
+@app.get("/plan/{plan_id}")
+def get_plan(plan_id: str):
+    if plan_id not in PLANS:
+        raise HTTPException(status_code=404, detail="plan not found")
+    return PLANS[plan_id]["plan"]
